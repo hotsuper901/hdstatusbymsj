@@ -31,10 +31,12 @@ jobs:
 
       - name: Generate release keystore
         run: |
+          # JDK 17 keytool generates PKCS12 stores, where the key password must
+          # match the store password — hence the same value for both.
           keytool -genkeypair -v \
             -keystore /tmp/msj-release.jks \
             -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass msjstorepass -keypass msjkeypass \
+            -storepass msjpass -keypass msjpass \
             -alias msj \
             -dname "CN=M.S.J, OU=MSJ, O=M.S.J Apps, L=NA, ST=NA, C=US"
 
@@ -42,9 +44,9 @@ jobs:
         run: ./gradlew assembleRelease
         env:
           MSJ_KEYSTORE_PATH: /tmp/msj-release.jks
-          MSJ_KEYSTORE_PASSWORD: msjstorepass
+          MSJ_KEYSTORE_PASSWORD: msjpass
           MSJ_KEY_ALIAS: msj
-          MSJ_KEY_PASSWORD: msjkeypass
+          MSJ_KEY_PASSWORD: msjpass
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
