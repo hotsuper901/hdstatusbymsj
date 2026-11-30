@@ -24,7 +24,7 @@ enum class ResolutionPreset(
         height = 1920,
         bestBitrate = 16_000_000,
         whatsappHdBitrate = 5_000_000,
-        lowSizeBitrate = 2_800_000,
+        lowSizeBitrate = 3_200_000,
     ),
     HD_720(
         label = "720 × 1280",
@@ -34,13 +34,13 @@ enum class ResolutionPreset(
         height = 1280,
         bestBitrate = 8_000_000,
         whatsappHdBitrate = 3_000_000,
-        lowSizeBitrate = 1_400_000,
+        lowSizeBitrate = 1_600_000,
     );
 
     val description: String
         get() = when (this) {
-            FHD_1080 -> "16 · 5 · 2.8 Mbps"
-            HD_720 -> "8 · 3 · 1.4 Mbps"
+            FHD_1080 -> "16 · 5 · 3.2 Mbps"
+            HD_720 -> "8 · 3 · 1.6 Mbps"
         }
 
     fun bitrateFor(quality: QualityMode): Int = when (quality) {
@@ -72,7 +72,7 @@ enum class QualityMode(
 
 /** How the source video is mapped into the 9:16 output frame. */
 enum class FitMode(val label: String, val caption: String) {
-    CROP("Crop Fill", "Zooms in to fill the entire frame"),
-    FIT("Fit + Bars", "Full video with black bars"),
-    BLUR("Fit + Blur", "Full video, blurred background");
+    CROP("Crop Fill", "No blur · fills 9:16"),
+    FIT("Fit + Bars", "No blur · black bars"),
+    BLUR("Blur BG", "Video sharp · blurred bars");
 }

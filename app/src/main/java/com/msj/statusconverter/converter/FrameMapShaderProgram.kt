@@ -10,21 +10,17 @@ import androidx.media3.effect.BaseGlShaderProgram
 import java.io.IOException
 
 /**
- * GL shader program behind [FitBackgroundEffect].
- *
- * Vertex shader is the standard media3 identity pass (fullscreen quad, texture
- * coordinates derived from NDC). The fragment shader composites, per pixel:
- *  1. Foreground — input scaled to FIT the output frame, sampled sharp.
- *  2. Background — input scaled to FILL the frame, box-blurred (5x5) and darkened,
- *     used only where the foreground does not cover the pixel.
- *  3. Solid black — when blur is disabled.
+ * GL shader program behind [FrameMapEffect]. Renders the input into a fixed
+ * output frame using `fragment_shader_fit_background_es2.glsl`, whose `uMode`
+ * uniform selects crop-fill (0), fit with black bars (1) or fit with blurred
+ * backdrop (2).
  */
-internal class FitBackgroundShaderProgram(
+internal class FrameMapShaderProgram(
     context: Context,
     useHdr: Boolean,
     private val outputWidth: Int,
     private val outputHeight: Int,
-    blurEnabled: Boolean,
+    fitMode: FitMode,
 ) : BaseGlShaderProgram(
     /* useHighPrecisionColorComponents= */ useHdr,
     /* texturePoolCapacity= */ 1,
@@ -48,7 +44,12 @@ internal class FitBackgroundShaderProgram(
             "uOutputSize",
             floatArrayOf(outputWidth.toFloat(), outputHeight.toFloat()),
         )
-        glProgram.setFloatsUniform("uBlurEnabled", floatArrayOf(if (blurEnabled) 1f else 0f))
+        val mode = when (fitMode) {
+            FitMode.CROP -> 0f
+            FitMode.FIT -> 1f
+            FitMode.BLUR -> 2f
+        }
+        glProgram.setFloatsUniform("uMode", floatArrayOf(mode))
         // Draw the frame on the entire normalized device coordinate space, from -1 to 1.
         glProgram.setBufferAttribute(
             "aFramePosition",

@@ -1,13 +1,13 @@
 package com.msj.statusconverter.converter
 
 import android.content.Context
+import android.media.MediaCodecInfo
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
-import androidx.media3.effect.Presentation
 import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -57,21 +57,13 @@ class ConversionEngine(private val context: Context) {
         val outputFile = File(context.cacheDir, "msj_status_${System.currentTimeMillis()}.mp4")
         if (outputFile.exists()) outputFile.delete()
 
-        val videoEffects: List<Effect> = when (fitMode) {
-            FitMode.CROP -> listOf(
-                Presentation.createForWidthAndHeight(
-                    preset.width,
-                    preset.height,
-                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
-                ),
-            )
-            FitMode.FIT -> listOf(
-                FitBackgroundEffect(preset.width, preset.height, blurEnabled = false),
-            )
-            FitMode.BLUR -> listOf(
-                FitBackgroundEffect(preset.width, preset.height, blurEnabled = true),
-            )
-        }
+        // Single GL effect for every fit mode. FrameMapEffect never reports
+        // itself as a no-op, so the pipeline always re-encodes and the
+        // requested bitrate actually takes effect (media3 would otherwise
+        // transmux already-9:16 inputs and skip all encoder settings).
+        val videoEffects: List<Effect> = listOf(
+            FrameMapEffect(preset.width, preset.height, fitMode),
+        )
 
         val editedMediaItem = EditedMediaItem.Builder(MediaItem.fromUri(inputUri))
             .setFrameRate(30)
@@ -83,9 +75,14 @@ class ConversionEngine(private val context: Context) {
         when (qualityMode) {
             // 1s keyframes: WhatsApp's transcoder keeps the full resolution.
             QualityMode.WHATSAPP_HD -> videoSettingsBuilder.setiFrameIntervalSeconds(1f)
-            // Wider keyframe spacing cuts the file size down hard while the
-            // perceived quality on a phone screen stays effectively identical.
-            QualityMode.LOW_SIZE -> videoSettingsBuilder.setiFrameIntervalSeconds(2f)
+            // CBR + wider keyframe spacing: the file size is deterministic and
+            // stays small, while the HD frame keeps looking sharp.
+            QualityMode.LOW_SIZE -> {
+                videoSettingsBuilder.setiFrameIntervalSeconds(2f)
+                videoSettingsBuilder.setBitrateMode(
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
+                )
+            }
             QualityMode.BEST -> Unit
         }
 
