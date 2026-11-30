@@ -16,6 +16,7 @@ Built by **M.S.J**.
 | **Layout modes** | **Crop Fill** (no blur, fills 9:16) · **Fit + Bars** (no blur, black bars) · **Blur BG** (video stays sharp, only backdrop blurred) |
 | **Encoding** | H.264 video + AAC audio, 30 fps, hardware-accelerated via AndroidX Media3 Transformer |
 | **Blur background** | Custom GLES 2.0 shader (`BaseGlShaderProgram`) — box-blurred, darkened backdrop behind the fitted video; foreground sampled sharp in every mode |
+| **Anti-blur uploads** | Mild unsharp-mask pass on the video itself + no-B-frame CBR encoding in WhatsApp HD / Low Size modes — survives WhatsApp's transcoder without washing out |
 | **Output** | Saved to `Downloads/MSJ Status Converter` (gallery-visible), direct **WhatsApp** share button |
 | **No uploads** | 100% on-device conversion, no internet permission, no ads |
 

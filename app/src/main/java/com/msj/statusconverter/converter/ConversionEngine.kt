@@ -73,15 +73,26 @@ class ConversionEngine(private val context: Context) {
         val videoSettingsBuilder = VideoEncoderSettings.Builder()
             .setBitrate(preset.bitrateFor(qualityMode))
         when (qualityMode) {
-            // 1s keyframes: WhatsApp's transcoder keeps the full resolution.
-            QualityMode.WHATSAPP_HD -> videoSettingsBuilder.setiFrameIntervalSeconds(1f)
-            // CBR + wider keyframe spacing: the file size is deterministic and
-            // stays small, while the HD frame keeps looking sharp.
+            // Upload-tuned: 1s keyframes, constant bitrate and no B-frames.
+            // B-frame-heavy streams are the classic trigger for WhatsApp's
+            // transcoder to re-encode aggressively and wash the video out;
+            // a clean CBR stream survives with its sharpness intact.
+            QualityMode.WHATSAPP_HD -> {
+                videoSettingsBuilder.setiFrameIntervalSeconds(1f)
+                videoSettingsBuilder.setBitrateMode(
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
+                )
+                videoSettingsBuilder.setMaxBFrames(0)
+            }
+            // CBR + wider keyframe spacing + no B-frames: the file size is
+            // deterministic and stays small, while the HD frame keeps looking
+            // sharp through WhatsApp's re-encode.
             QualityMode.LOW_SIZE -> {
                 videoSettingsBuilder.setiFrameIntervalSeconds(2f)
                 videoSettingsBuilder.setBitrateMode(
                     MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
                 )
+                videoSettingsBuilder.setMaxBFrames(0)
             }
             QualityMode.BEST -> Unit
         }

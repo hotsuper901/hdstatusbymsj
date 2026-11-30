@@ -50,6 +50,9 @@ internal class FrameMapShaderProgram(
             FitMode.BLUR -> 2f
         }
         glProgram.setFloatsUniform("uMode", floatArrayOf(mode))
+        // Mild unsharp mask on the foreground sample: keeps the video crisp
+        // through our re-encode and WhatsApp's, without visible halos.
+        glProgram.setFloatsUniform("uSharpen", floatArrayOf(0.30f))
         // Draw the frame on the entire normalized device coordinate space, from -1 to 1.
         glProgram.setBufferAttribute(
             "aFramePosition",

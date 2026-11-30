@@ -1128,6 +1128,13 @@ private fun DonePanel(
                     InfoChip("H.264 · AAC")
                     InfoChip(String.format(Locale.US, "%.1f MB", sizeMb))
                 }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Tip: sending in a chat? Tap the HD button in WhatsApp " +
+                        "to keep the full resolution.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
@@ -1291,7 +1298,7 @@ private fun Footer() {
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            text = "9:16 Super HD for WhatsApp · v1.4.0",
+            text = "9:16 Super HD for WhatsApp · v1.5.0",
             fontSize = 10.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         )
