@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M.S.J Status Converter launcher glyph: a 9:16 film frame with a play triangle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 9:16 phone frame -->
+    <path
+        android:fillColor="#1C2A3A"
+        android:pathData="M42,26 L66,26 A5,5 0 0 1 71,31 L71,77 A5,5 0 0 1 66,82 L42,82 A5,5 0 0 1 37,77 L37,31 A5,5 0 0 1 42,26 Z" />
+
+    <!-- film perforations -->
+    <path
+        android:fillColor="#25D366"
+        android:pathData="M34,30 L34,34 L38,34 L38,30 Z M34,74 L34,78 L38,78 L38,74 Z M70,30 L70,34 L74,34 L74,30 Z M70,74 L70,78 L74,78 L74,74 Z" />
+
+    <!-- play triangle -->
+    <path
+        android:fillColor="#25D366"
+        android:pathData="M50,42 L50,66 L64,54 Z" />
+
+    <!-- status spark -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,68 A2,2 0 1 0 52,72 A2,2 0 0 0 52,68 Z" />
+</vector>
