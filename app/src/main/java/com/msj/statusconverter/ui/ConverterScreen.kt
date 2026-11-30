@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.msj.statusconverter.converter.CompressionPreset
 import com.msj.statusconverter.converter.ConversionEngine
 import com.msj.statusconverter.converter.FitMode
 import com.msj.statusconverter.converter.QualityMode
@@ -93,7 +94,7 @@ import java.util.Locale
 sealed interface ConversionState {
     data object Idle : ConversionState
     data class Running(val progress: Int) : ConversionState
-    data class Done(val saved: SaveResult, val sizeMb: Float) : ConversionState
+    data class Done(val saved: SaveResult, val sizeMb: Float, val durationMs: Long) : ConversionState
     data class Failed(val message: String) : ConversionState
 }
 
@@ -129,6 +130,9 @@ fun ConverterScreen() {
     var selectedFit by remember { mutableStateOf(FitMode.BLUR) }
     var conversionState by remember { mutableStateOf<ConversionState>(ConversionState.Idle) }
     var lastOutputFile by remember { mutableStateOf<File?>(null) }
+    var lastDurationMs by remember { mutableStateOf(0L) }
+    var runningTitle by remember { mutableStateOf("Converting") }
+    var runningSpec by remember { mutableStateOf("") }
     var pendingConvert by remember { mutableStateOf(false) }
 
     fun saveOutput(file: File) {
@@ -141,7 +145,7 @@ fun ConverterScreen() {
                 conversionState = if (saved is SaveResult.Failed) {
                     ConversionState.Failed("Save failed: ${saved.reason}")
                 } else {
-                    ConversionState.Done(saved, sizeMb)
+                    ConversionState.Done(saved, sizeMb, lastDurationMs)
                 }
             }
         }.start()
@@ -149,6 +153,10 @@ fun ConverterScreen() {
 
     fun startConversion() {
         val uri = pickedUri ?: return
+        lastDurationMs = videoMeta?.durationMs ?: 0L
+        runningTitle = "Converting"
+        runningSpec = "Output: ${selectedPreset.width} × ${selectedPreset.height} · " +
+            "${selectedPreset.badge} · ${selectedQuality.label} · ${selectedFit.label}"
         conversionState = ConversionState.Running(0)
         engine.convert(
             inputUri = uri,
@@ -157,6 +165,32 @@ fun ConverterScreen() {
             fitMode = selectedFit,
             onProgress = { progress -> conversionState = ConversionState.Running(progress) },
             onSuccess = { file ->
+                lastOutputFile = file
+                saveOutput(file)
+            },
+            onError = { message ->
+                conversionState = ConversionState.Failed(message)
+            },
+        )
+    }
+
+    fun startCompression(compression: CompressionPreset) {
+        val sourceFile = lastOutputFile
+        if (sourceFile == null || !sourceFile.exists()) {
+            conversionState = ConversionState.Failed("Nothing to compress — convert a video first")
+            return
+        }
+        val estMb = compression.bitrateFor(selectedPreset) * (lastDurationMs / 1000f) / 8f / 1_000_000f
+        runningTitle = "Compressing"
+        runningSpec = "${compression.label} · ≈ ${String.format(Locale.US, "%.1f", estMb)} MB"
+        conversionState = ConversionState.Running(0)
+        engine.compress(
+            inputUri = Uri.fromFile(sourceFile),
+            preset = selectedPreset,
+            compression = compression,
+            onProgress = { progress -> conversionState = ConversionState.Running(progress) },
+            onSuccess = { file ->
+                if (file != sourceFile) runCatching { sourceFile.delete() }
                 lastOutputFile = file
                 saveOutput(file)
             },
@@ -279,9 +313,8 @@ fun ConverterScreen() {
             when (val state = conversionState) {
                 is ConversionState.Running -> RunningPanel(
                     progress = state.progress,
-                    preset = selectedPreset,
-                    quality = selectedQuality,
-                    fitMode = selectedFit,
+                    title = runningTitle,
+                    spec = runningSpec,
                     onCancel = {
                         engine.cancel()
                         conversionState = ConversionState.Idle
@@ -291,6 +324,9 @@ fun ConverterScreen() {
                 is ConversionState.Done -> DonePanel(
                     saved = state.saved,
                     sizeMb = state.sizeMb,
+                    durationMs = state.durationMs,
+                    preset = selectedPreset,
+                    onCompress = ::startCompression,
                     onWhatsApp = { OutputStore.shareToWhatsApp(context, state.saved) },
                     onShare = { OutputStore.shareVideo(context, state.saved) },
                     onConvertAnother = {
@@ -1005,9 +1041,8 @@ private fun ConvertButton(
 @Composable
 private fun RunningPanel(
     progress: Int,
-    preset: ResolutionPreset,
-    quality: QualityMode,
-    fitMode: FitMode,
+    title: String,
+    spec: String,
     onCancel: () -> Unit,
 ) {
     AnimatedVisibility(
@@ -1030,7 +1065,7 @@ private fun RunningPanel(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = "Converting",
+                        text = title,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         modifier = Modifier.weight(1f),
@@ -1054,8 +1089,7 @@ private fun RunningPanel(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Output: ${preset.width} × ${preset.height} · ${preset.badge} · " +
-                        "${quality.label} · ${fitMode.label}",
+                    text = spec,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1076,6 +1110,9 @@ private fun RunningPanel(
 private fun DonePanel(
     saved: SaveResult,
     sizeMb: Float,
+    durationMs: Long,
+    preset: ResolutionPreset,
+    onCompress: (CompressionPreset) -> Unit,
     onWhatsApp: () -> Unit,
     onShare: () -> Unit,
     onConvertAnother: () -> Unit,
@@ -1135,6 +1172,41 @@ private fun DonePanel(
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "MAKE IT SMALLER",
+                    fontSize = 11.sp,
+                    letterSpacing = 2.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompressionPreset.entries.forEach { compression ->
+                        val estMb = compression.bitrateFor(preset) *
+                            (durationMs / 1000f) / 8f / 1_000_000f
+                        OutlinedButton(
+                            onClick = { onCompress(compression) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = compression.label,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                )
+                                Text(
+                                    text = "≈ ${String.format(Locale.US, "%.1f", estMb)} MB",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
@@ -1298,7 +1370,7 @@ private fun Footer() {
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            text = "9:16 Super HD for WhatsApp · v1.5.0",
+            text = "9:16 Super HD for WhatsApp · v1.6.0",
             fontSize = 10.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         )

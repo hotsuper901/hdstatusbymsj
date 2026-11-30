@@ -76,3 +76,20 @@ enum class FitMode(val label: String, val caption: String) {
     FIT("Fit + Bars", "No blur · black bars"),
     BLUR("Blur BG", "Video sharp · blurred bars");
 }
+
+/**
+ * Post-conversion compression tier. Re-encodes the finished 9:16 file at an
+ * aggressive bitrate — resolution and framing stay untouched, only the size
+ * drops. Applied on top of any quality mode, chainable.
+ */
+enum class CompressionPreset(
+    val label: String,
+    val bitrate1080: Int,
+    val bitrate720: Int,
+) {
+    COMPACT("Compact", 1_800_000, 900_000),
+    ULTRA("Ultra Small", 1_000_000, 500_000);
+
+    fun bitrateFor(preset: ResolutionPreset): Int =
+        if (preset.width >= 1080) bitrate1080 else bitrate720
+}

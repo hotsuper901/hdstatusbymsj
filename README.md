@@ -17,6 +17,7 @@ Built by **M.S.J**.
 | **Encoding** | H.264 video + AAC audio, 30 fps, hardware-accelerated via AndroidX Media3 Transformer |
 | **Blur background** | Custom GLES 2.0 shader (`BaseGlShaderProgram`) — box-blurred, darkened backdrop behind the fitted video; foreground sampled sharp in every mode |
 | **Anti-blur uploads** | Mild unsharp-mask pass on the video itself + no-B-frame CBR encoding in WhatsApp HD / Low Size modes — survives WhatsApp's transcoder without washing out |
+| **Post-conversion compression** | **Make it smaller** — after conversion, re-encode the finished 9:16 file at Compact (~1.8 Mbps) or Ultra Small (~1.0 Mbps) with live size estimates, chainable |
 | **Output** | Saved to `Downloads/MSJ Status Converter` (gallery-visible), direct **WhatsApp** share button |
 | **No uploads** | 100% on-device conversion, no internet permission, no ads |
 
