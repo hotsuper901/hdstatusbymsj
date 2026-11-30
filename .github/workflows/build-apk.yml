@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -54,3 +54,26 @@ jobs:
           name: MSJ-Status-Converter-APK
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Rename APK
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk MSJ-Status-Converter-v1.0.0.apk
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "M.S.J Status Converter v1.0.0"
+          body: |
+            **M.S.J Status Converter** — 9:16 WhatsApp status converter.
+
+            - 1080 × 1920 Super HD (~16 Mbps) and 720 × 1280 HD (~8 Mbps)
+            - Crop Fill / Fit + Bars / Fit + Blur layout modes
+            - H.264 + AAC, 30 fps, on-device conversion
+            - Saved to Downloads/MSJ Status Converter, direct WhatsApp share
+            - Android 8.0+ (API 26)
+
+            Auto-published by GitHub Actions from commit `${{ github.sha }}`.
+          files: MSJ-Status-Converter-v1.0.0.apk
+          overwrite: true
