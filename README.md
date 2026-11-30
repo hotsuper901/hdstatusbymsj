@@ -12,7 +12,7 @@ Built by **M.S.J**.
 | Feature | Details |
 |---|---|
 | **Resolutions** | 1080 × 1920 (**Super HD**) · 720 × 1280 (**HD**), both 9:16 |
-| **Quality modes** | **Best Quality** (max bitrate) · **Low Size** (same HD resolution, tiny file — PureStatus-style, with live estimated-size preview) |
+| **Quality modes** | **Best Quality** (max bitrate) · **WhatsApp HD** (tuned 5/3 Mbps + 1s keyframes so WhatsApp's transcoder keeps full 1080p/720p) · **Low Size** (tiny file, same HD frame — PureStatus-style) — all with live estimated-size preview and input→output resolution readout |
 | **Layout modes** | **Crop Fill** (zoom to 9:16) · **Fit + Bars** (full video, black bars) · **Fit + Blur** (full video, blurred background) |
 | **Encoding** | H.264 video + AAC audio, 30 fps, hardware-accelerated via AndroidX Media3 Transformer |
 | **Blur background** | Custom GLES 2.0 shader (`BaseGlShaderProgram`) — box-blurred, darkened fill behind the fitted video |

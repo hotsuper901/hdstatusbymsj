@@ -80,10 +80,13 @@ class ConversionEngine(private val context: Context) {
 
         val videoSettingsBuilder = VideoEncoderSettings.Builder()
             .setBitrate(preset.bitrateFor(qualityMode))
-        if (qualityMode == QualityMode.LOW_SIZE) {
+        when (qualityMode) {
+            // 1s keyframes: WhatsApp's transcoder keeps the full resolution.
+            QualityMode.WHATSAPP_HD -> videoSettingsBuilder.setiFrameIntervalSeconds(1f)
             // Wider keyframe spacing cuts the file size down hard while the
             // perceived quality on a phone screen stays effectively identical.
-            videoSettingsBuilder.setiFrameIntervalSeconds(2f)
+            QualityMode.LOW_SIZE -> videoSettingsBuilder.setiFrameIntervalSeconds(2f)
+            QualityMode.BEST -> Unit
         }
 
         val encoderFactory = DefaultEncoderFactory.Builder(context)

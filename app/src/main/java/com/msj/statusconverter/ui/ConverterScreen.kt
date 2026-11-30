@@ -253,7 +253,7 @@ fun ConverterScreen() {
             QualitySelector(
                 selected = selectedQuality,
                 preset = selectedPreset,
-                durationMs = videoMeta?.durationMs ?: 0L,
+                videoMeta = videoMeta,
                 onSelect = { selectedQuality = it },
             )
 
@@ -725,7 +725,7 @@ private fun PresetCard(
 private fun QualitySelector(
     selected: QualityMode,
     preset: ResolutionPreset,
-    durationMs: Long,
+    videoMeta: VideoMeta?,
     onSelect: (QualityMode) -> Unit,
 ) {
     Row(
@@ -766,16 +766,17 @@ private fun QualitySelector(
         }
     }
     Spacer(Modifier.height(10.dp))
-    EstimateLine(durationMs = durationMs, preset = preset, quality = selected)
+    EstimateLine(videoMeta = videoMeta, preset = preset, quality = selected)
 }
 
 @Composable
 private fun EstimateLine(
-    durationMs: Long,
+    videoMeta: VideoMeta?,
     preset: ResolutionPreset,
     quality: QualityMode,
 ) {
-    if (durationMs <= 0L) {
+    val meta = videoMeta
+    if (meta == null || meta.durationMs <= 0L) {
         Text(
             text = "Pick a video to see the estimated output size",
             fontSize = 11.5.sp,
@@ -784,21 +785,37 @@ private fun EstimateLine(
         return
     }
     val bitrate = preset.bitrateFor(quality)
-    val estMb = bitrate * (durationMs / 1000f) / 8f / 1_000_000f
+    val estMb = bitrate * (meta.durationMs / 1000f) / 8f / 1_000_000f
     val statusReady = estMb <= 16f
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val (note, noteColor) = when (quality) {
+        QualityMode.BEST ->
+            if (statusReady) "· status-ready ✓" to WhatsAppGreen
+            else "· heavy — WhatsApp may re-compress" to Color(0xFFFFB74D)
+        QualityMode.WHATSAPP_HD -> "· WhatsApp keeps full ${preset.shortLabel} ✓" to WhatsAppGreen
+        QualityMode.LOW_SIZE -> "· smallest file · HD frame ✓" to WhatsAppGreen
+    }
+    Column {
         Text(
-            text = "Estimated size ≈ ${String.format(Locale.US, "%.1f", estMb)} MB",
+            text = "Input ${meta.resolutionLabel} ${if (meta.isPortrait) "portrait" else "landscape"} → " +
+                "Output ${preset.width} × ${preset.height}",
             fontSize = 11.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = if (statusReady) "· status-ready ✓" else "· heavy — WhatsApp may re-compress",
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (statusReady) WhatsAppGreen else Color(0xFFFFB74D),
-        )
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Estimated size ≈ ${String.format(Locale.US, "%.1f", estMb)} MB",
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = note,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = noteColor,
+            )
+        }
     }
 }
 
@@ -1274,7 +1291,7 @@ private fun Footer() {
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            text = "9:16 Super HD for WhatsApp · v1.2.0",
+            text = "9:16 Super HD for WhatsApp · v1.3.0",
             fontSize = 10.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         )
