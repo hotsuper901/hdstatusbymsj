@@ -174,23 +174,25 @@ fun ConverterScreen() {
         )
     }
 
-    fun startCompression(compression: CompressionPreset) {
-        val sourceFile = lastOutputFile
-        if (sourceFile == null || !sourceFile.exists()) {
-            conversionState = ConversionState.Failed("Nothing to compress — convert a video first")
-            return
+    fun startCompression(compression: CompressionPreset, source: SaveResult) {
+        val inputUri = when (source) {
+            is SaveResult.Gallery -> source.uri
+            is SaveResult.AppStorage -> Uri.fromFile(source.file)
+            is SaveResult.Failed -> {
+                conversionState = ConversionState.Failed("Nothing to compress — convert a video first")
+                return
+            }
         }
         val estMb = compression.bitrateFor(selectedPreset) * (lastDurationMs / 1000f) / 8f / 1_000_000f
         runningTitle = "Compressing"
         runningSpec = "${compression.label} · ≈ ${String.format(Locale.US, "%.1f", estMb)} MB"
         conversionState = ConversionState.Running(0)
         engine.compress(
-            inputUri = Uri.fromFile(sourceFile),
+            inputUri = inputUri,
             preset = selectedPreset,
             compression = compression,
             onProgress = { progress -> conversionState = ConversionState.Running(progress) },
             onSuccess = { file ->
-                if (file != sourceFile) runCatching { sourceFile.delete() }
                 lastOutputFile = file
                 saveOutput(file)
             },
@@ -326,7 +328,7 @@ fun ConverterScreen() {
                     sizeMb = state.sizeMb,
                     durationMs = state.durationMs,
                     preset = selectedPreset,
-                    onCompress = ::startCompression,
+                    onCompress = { compression -> startCompression(compression, state.saved) },
                     onWhatsApp = { OutputStore.shareToWhatsApp(context, state.saved) },
                     onShare = { OutputStore.shareVideo(context, state.saved) },
                     onConvertAnother = {
@@ -1370,7 +1372,7 @@ private fun Footer() {
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            text = "9:16 Super HD for WhatsApp · v1.6.1",
+            text = "9:16 Super HD for WhatsApp · v1.6.2",
             fontSize = 10.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         )
