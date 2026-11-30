@@ -464,7 +464,7 @@ private fun VideoCard(
                         if (meta != null) {
                             append(meta.durationLabel())
                             append(" · ")
-                            append(meta.resolutionLabel())
+                            append(meta.resolutionLabel)
                             append(if (meta.isPortrait) " · portrait" else " · landscape")
                         }
                     },
