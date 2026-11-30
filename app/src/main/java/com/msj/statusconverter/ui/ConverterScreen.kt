@@ -10,6 +10,10 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,8 +43,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,7 +62,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -72,18 +78,38 @@ import androidx.core.content.ContextCompat
 import com.msj.statusconverter.converter.ConversionEngine
 import com.msj.statusconverter.converter.FitMode
 import com.msj.statusconverter.converter.ResolutionPreset
+import com.msj.statusconverter.ui.theme.MintAccent
+import com.msj.statusconverter.ui.theme.TealDark
 import com.msj.statusconverter.ui.theme.WhatsAppGreen
 import com.msj.statusconverter.util.OutputStore
+import com.msj.statusconverter.util.SaveResult
 import com.msj.statusconverter.util.VideoMeta
 import com.msj.statusconverter.util.VideoUtils
+import java.io.File
+import java.util.Locale
 
 /** UI state of a single conversion job. */
 sealed interface ConversionState {
     data object Idle : ConversionState
     data class Running(val progress: Int) : ConversionState
-    data class Done(val outputUri: Uri) : ConversionState
+    data class Done(val saved: SaveResult, val sizeMb: Float) : ConversionState
     data class Failed(val message: String) : ConversionState
 }
+
+private val ScreenGradient = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xFF070D18),
+        Color(0xFF0B1220),
+        Color(0xFF0A1B22),
+        Color(0xFF070D18),
+    ),
+)
+
+private val AccentGradient = Brush.horizontalGradient(
+    colors = listOf(WhatsAppGreen, Color(0xFF128C7E)),
+)
+
+private val Hairline = Color.White.copy(alpha = 0.06f)
 
 @Composable
 fun ConverterScreen() {
@@ -100,7 +126,24 @@ fun ConverterScreen() {
     var selectedPreset by remember { mutableStateOf(ResolutionPreset.FHD_1080) }
     var selectedFit by remember { mutableStateOf(FitMode.BLUR) }
     var conversionState by remember { mutableStateOf<ConversionState>(ConversionState.Idle) }
+    var lastOutputFile by remember { mutableStateOf<File?>(null) }
     var pendingConvert by remember { mutableStateOf(false) }
+
+    fun saveOutput(file: File) {
+        conversionState = ConversionState.Running(100)
+        Thread {
+            val sizeMb = file.length() / (1024f * 1024f)
+            val saved = OutputStore.saveConvertedVideo(context.applicationContext, file)
+            if (saved !is SaveResult.Failed) file.delete()
+            mainHandler.post {
+                conversionState = if (saved is SaveResult.Failed) {
+                    ConversionState.Failed("Save failed: ${saved.reason}")
+                } else {
+                    ConversionState.Done(saved, sizeMb)
+                }
+            }
+        }.start()
+    }
 
     fun startConversion() {
         val uri = pickedUri ?: return
@@ -111,18 +154,8 @@ fun ConverterScreen() {
             fitMode = selectedFit,
             onProgress = { progress -> conversionState = ConversionState.Running(progress) },
             onSuccess = { file ->
-                conversionState = ConversionState.Running(100)
-                Thread {
-                    val savedUri = OutputStore.saveToGallery(context.applicationContext, file)
-                    file.delete()
-                    mainHandler.post {
-                        conversionState = if (savedUri != null) {
-                            ConversionState.Done(savedUri)
-                        } else {
-                            ConversionState.Failed("Could not save the output. Try again.")
-                        }
-                    }
-                }.start()
+                lastOutputFile = file
+                saveOutput(file)
             },
             onError = { message ->
                 conversionState = ConversionState.Failed(message)
@@ -149,6 +182,7 @@ fun ConverterScreen() {
             }
             pickedUri = uri
             videoMeta = VideoUtils.readVideoMeta(context, uri)
+            lastOutputFile = null
             conversionState = ConversionState.Idle
         }
     }
@@ -175,7 +209,7 @@ fun ConverterScreen() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(ScreenGradient),
     ) {
         Column(
             modifier = Modifier
@@ -187,18 +221,17 @@ fun ConverterScreen() {
         ) {
             Header()
 
-            Spacer(Modifier.height(24.dp))
-            SectionTitle("VIDEO")
-
+            Spacer(Modifier.height(28.dp))
+            SectionHeader(step = "1", title = "VIDEO")
             VideoCard(
                 picked = pickedUri != null,
                 meta = videoMeta,
                 onPick = ::pickVideo,
             )
 
-            Spacer(Modifier.height(24.dp))
-            SectionTitle("RESOLUTION")
+            HairlineDivider()
 
+            SectionHeader(step = "2", title = "RESOLUTION")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -213,9 +246,9 @@ fun ConverterScreen() {
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
-            SectionTitle("LAYOUT")
+            HairlineDivider()
 
+            SectionHeader(step = "3", title = "LAYOUT")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -230,86 +263,50 @@ fun ConverterScreen() {
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(30.dp))
 
             when (val state = conversionState) {
-                is ConversionState.Running -> {
-                    Button(
-                        onClick = {
-                            engine.cancel()
-                            conversionState = ConversionState.Idle
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        ),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.5.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text("Converting… ${state.progress}%")
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    LinearProgressIndicator(
-                        progress = { state.progress / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Output: ${selectedPreset.width} × ${selectedPreset.height} · " +
-                            "${selectedPreset.badge} · ${selectedFit.label}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                is ConversionState.Running -> RunningPanel(
+                    progress = state.progress,
+                    preset = selectedPreset,
+                    fitMode = selectedFit,
+                    onCancel = {
+                        engine.cancel()
+                        conversionState = ConversionState.Idle
+                    },
+                )
 
-                is ConversionState.Done -> {
-                    DoneCard(
-                        outputUri = state.outputUri,
-                        onWhatsApp = { OutputStore.shareToWhatsApp(context, state.outputUri) },
-                        onShare = { OutputStore.shareVideo(context, state.outputUri) },
-                        onConvertAnother = { conversionState = ConversionState.Idle },
-                    )
-                }
+                is ConversionState.Done -> DonePanel(
+                    saved = state.saved,
+                    sizeMb = state.sizeMb,
+                    onWhatsApp = { OutputStore.shareToWhatsApp(context, state.saved) },
+                    onShare = { OutputStore.shareVideo(context, state.saved) },
+                    onConvertAnother = {
+                        lastOutputFile = null
+                        conversionState = ConversionState.Idle
+                    },
+                )
 
-                is ConversionState.Failed -> {
-                    FailedCard(
-                        message = state.message,
-                        onRetry = ::startConversion,
-                    )
-                }
+                is ConversionState.Failed -> FailedPanel(
+                    message = state.message,
+                    onRetry = {
+                        val file = lastOutputFile
+                        if (file != null && file.exists()) {
+                            saveOutput(file)
+                        } else {
+                            startConversion()
+                        }
+                    },
+                )
 
                 ConversionState.Idle -> {
-                    Button(
-                        onClick = ::onConvertClicked,
+                    ConvertButton(
+                        label = "Convert to ${selectedPreset.badge}",
                         enabled = pickedUri != null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Convert to ${selectedPreset.badge}",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                        onClick = ::onConvertClicked,
+                    )
                     if (pickedUri == null) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Text(
                             text = "Pick a video first — it will be converted to 9:16 for WhatsApp status.",
                             style = MaterialTheme.typography.bodySmall,
@@ -321,49 +318,127 @@ fun ConverterScreen() {
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(30.dp))
             Footer()
         }
     }
 }
 
+// ---------------------------------------------------------------- header
+
 @Composable
 private fun Header() {
-    Column {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "M.S.J",
+                fontSize = 13.sp,
+                letterSpacing = 6.sp,
+                fontWeight = FontWeight.Bold,
+                color = WhatsAppGreen,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Status Converter",
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFFEAF3EE),
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    brush = Brush.linearGradient(
+                        listOf(Color(0xFFEAF3EE), MintAccent),
+                    ),
+                ),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill("9:16")
+                Pill("WhatsApp Status")
+                Pill("Super HD")
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        StatusMark()
+    }
+}
+
+@Composable
+private fun Pill(text: String) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = Hairline,
+    ) {
         Text(
-            text = "M.S.J",
-            fontSize = 13.sp,
-            letterSpacing = 6.sp,
-            fontWeight = FontWeight.Bold,
-            color = WhatsAppGreen,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = "Status Converter",
-            fontSize = 30.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "9:16 · WhatsApp Status · 1080p & 720p Super HD",
-            fontSize = 14.sp,
+            text = text,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        fontSize = 12.sp,
-        letterSpacing = 2.sp,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(10.dp))
+private fun StatusMark() {
+    Box(
+        modifier = Modifier
+            .size(width = 54.dp, height = 76.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(WhatsAppGreen, TealDark),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(28.dp),
+        )
+    }
 }
+
+@Composable
+private fun SectionHeader(step: String, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+            shape = CircleShape,
+            color = WhatsAppGreen.copy(alpha = 0.14f),
+        ) {
+            Text(
+                text = step,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = WhatsAppGreen,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = title,
+            fontSize = 12.sp,
+            letterSpacing = 2.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
+@Composable
+private fun HairlineDivider() {
+    Spacer(Modifier.height(24.dp))
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(Hairline),
+    )
+    Spacer(Modifier.height(24.dp))
+}
+
+// ---------------------------------------------------------------- video
 
 @Composable
 private fun VideoCard(
@@ -376,41 +451,43 @@ private fun VideoCard(
             onClick = onPick,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(104.dp),
-            shape = RoundedCornerShape(16.dp),
+                .height(150.dp),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.outlinedCardColors(
+                containerColor = Color.White.copy(alpha = 0.03f),
+            ),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(WhatsAppGreen.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Add,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(10.dp)
-                            .size(26.dp),
+                        tint = WhatsAppGreen,
+                        modifier = Modifier.size(26.dp),
                     )
                 }
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(
-                        text = "Choose a video",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 16.sp,
-                    )
-                    Text(
-                        text = "Any format — converted to 9:16 MP4",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Choose a video",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "Any format · converted to 9:16 MP4",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         return
@@ -420,68 +497,145 @@ private fun VideoCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onPick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = Color.White.copy(alpha = 0.03f),
         ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val thumbnail = meta?.thumbnail
-            if (thumbnail != null) {
-                Image(
-                    bitmap = thumbnail.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                )
-            } else {
+        Column {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                val thumbnail = meta?.thumbnail
+                if (thumbnail != null) {
+                    Image(
+                        bitmap = thumbnail.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp)
+                            .background(Color(0xFF101828)),
+                    )
+                }
+                // Bottom scrim
                 Box(
                     modifier = Modifier
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .fillMaxWidth()
+                        .height(190.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.72f),
+                                ),
+                            ),
+                        ),
                 )
+                // Orientation chip
+                Surface(
+                    modifier = Modifier
+                        .padding(10.dp)
+                        .align(Alignment.TopStart),
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.45f),
+                ) {
+                    Text(
+                        text = if (meta?.isPortrait == true) "PORTRAIT" else "LANDSCAPE",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        fontSize = 10.sp,
+                        letterSpacing = 1.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                }
+                // Change button
+                Surface(
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .align(Alignment.TopEnd),
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.45f),
+                ) {
+                    IconButton(onClick = onPick) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Change video",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                // Duration chip
+                Surface(
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .align(Alignment.BottomStart),
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.55f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = WhatsAppGreen,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = meta?.durationLabel() ?: "0:00",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = meta?.displayName ?: "video",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = if (meta != null) {
+                            "${meta.durationLabel()} · ${meta.resolutionLabel}"
+                        } else {
+                            ""
+                        },
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
-                    text = meta?.displayName ?: "video",
+                    text = "Tap to change",
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = buildString {
-                        if (meta != null) {
-                            append(meta.durationLabel())
-                            append(" · ")
-                            append(meta.resolutionLabel)
-                            append(if (meta.isPortrait) " · portrait" else " · landscape")
-                        }
-                    },
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onPick) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Pick another video",
-                    tint = MaterialTheme.colorScheme.primary,
+                    color = WhatsAppGreen,
                 )
             }
         }
     }
 }
+
+// ------------------------------------------------------------- presets
 
 @Composable
 private fun PresetCard(
@@ -490,41 +644,63 @@ private fun PresetCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor = if (selected) WhatsAppGreen else MaterialTheme.colorScheme.outline
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) WhatsAppGreen else MaterialTheme.colorScheme.outline,
+        label = "presetBorder",
+    )
+    val container by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
+        } else {
+            Color.White.copy(alpha = 0.03f)
+        },
+        label = "presetContainer",
+    )
     Card(
         onClick = onClick,
         modifier = modifier.border(
             width = if (selected) 2.dp else 1.dp,
             color = borderColor,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(18.dp),
         ),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
-        ),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = container),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                text = preset.badge,
-                fontSize = 11.sp,
-                letterSpacing = 2.sp,
-                fontWeight = FontWeight.Bold,
-                color = WhatsAppGreen,
-            )
-            Spacer(Modifier.height(4.dp))
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = WhatsAppGreen.copy(alpha = 0.14f),
+                ) {
+                    Text(
+                        text = preset.badge,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        fontSize = 10.sp,
+                        letterSpacing = 1.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WhatsAppGreen,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = WhatsAppGreen,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = preset.label,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
+                fontSize = 18.sp,
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = preset.description,
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -538,172 +714,472 @@ private fun FitModeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor = if (selected) WhatsAppGreen else MaterialTheme.colorScheme.outline
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) WhatsAppGreen else MaterialTheme.colorScheme.outline,
+        label = "fitBorder",
+    )
+    val container by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
+        } else {
+            Color.White.copy(alpha = 0.03f)
+        },
+        label = "fitContainer",
+    )
     Card(
         onClick = onClick,
         modifier = modifier.border(
             width = if (selected) 2.dp else 1.dp,
             color = borderColor,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(18.dp),
         ),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
-        ),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = container),
     ) {
-        Column(modifier = Modifier.padding(vertical = 14.dp, horizontal = 10.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 14.dp, horizontal = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            FitModePreview(fitMode)
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = fitMode.label,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = fitMode.caption,
-                fontSize = 10.sp,
-                lineHeight = 13.sp,
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun DoneCard(
-    outputUri: Uri,
-    onWhatsApp: () -> Unit,
-    onShare: () -> Unit,
-    onConvertAnother: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
-        ),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = WhatsAppGreen,
-                    modifier = Modifier.size(28.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "Conversion complete",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                    )
-                    Text(
-                        text = "Saved to Downloads · MSJ Status Converter",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onWhatsApp,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Send,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("WhatsApp")
-                }
-                OutlinedButton(
-                    onClick = onShare,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share")
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Convert another video",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onConvertAnother)
-                    .padding(vertical = 8.dp),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center,
             )
         }
     }
 }
 
+/** Tiny 9:16 glyph showing how each fit mode treats the source video. */
 @Composable
-private fun FailedCard(
-    message: String,
-    onRetry: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
-        ),
+private fun FitModePreview(mode: FitMode) {
+    Box(
+        modifier = Modifier
+            .size(width = 40.dp, height = 70.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF060B14))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(8.dp)),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(26.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = message,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.weight(1f),
-                )
+        val contentBrush = Brush.linearGradient(
+            listOf(WhatsAppGreen.copy(alpha = 0.9f), Color(0xFF0F766E)),
+        )
+        when (mode) {
+            FitMode.CROP -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(contentBrush),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
             }
-            Spacer(Modifier.height(14.dp))
-            Button(
-                onClick = onRetry,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+
+            FitMode.FIT -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(2.2f)
+                            .background(contentBrush),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f))
+                }
+            }
+
+            FitMode.BLUR -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF0E3A2E), Color(0xFF11443A)),
+                                ),
+                            ),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(2.2f)
+                            .background(contentBrush),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF11443A), Color(0xFF0E3A2E)),
+                                ),
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ actions
+
+@Composable
+private fun ConvertButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(AccentGradient)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(26.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RunningPanel(
+    progress: Int,
+    preset: ResolutionPreset,
+    fitMode: FitMode,
+    onCancel: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = true,
+        enter = fadeIn() + slideInVertically(initialOffsetY = { it / 8 }),
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = Color.White.copy(alpha = 0.04f),
+            ),
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.5.dp,
+                        color = WhatsAppGreen,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Converting",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "$progress%",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp,
+                        color = WhatsAppGreen,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                LinearProgressIndicator(
+                    progress = { progress / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(5.dp)),
+                    color = WhatsAppGreen,
+                    trackColor = Color.White.copy(alpha = 0.06f),
                 )
-                Spacer(Modifier.width(6.dp))
-                Text("Try again")
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Output: ${preset.width} × ${preset.height} · ${preset.badge} · ${fitMode.label}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("Cancel")
+                }
             }
         }
     }
 }
 
 @Composable
+private fun DonePanel(
+    saved: SaveResult,
+    sizeMb: Float,
+    onWhatsApp: () -> Unit,
+    onShare: () -> Unit,
+    onConvertAnother: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = true,
+        enter = fadeIn() + slideInVertically(initialOffsetY = { it / 8 }),
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = WhatsAppGreen.copy(alpha = 0.10f),
+            ),
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(WhatsAppGreen.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = WhatsAppGreen,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Conversion complete",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = saved.label,
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InfoChip("9:16")
+                    InfoChip("H.264 · AAC")
+                    InfoChip(String.format(Locale.US, "%.1f MB", sizeMb))
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(AccentGradient)
+                            .clickable(onClick = onWhatsApp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Send,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "WhatsApp",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onShare,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp),
+                        shape = RoundedCornerShape(15.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Share", fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Convert another video",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onConvertAnother)
+                        .padding(vertical = 8.dp),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = WhatsAppGreen,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FailedPanel(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = true,
+        enter = fadeIn() + slideInVertically(initialOffsetY = { it / 8 }),
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+            ),
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = message,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(AccentGradient)
+                        .clickable(onClick = onRetry),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Try again",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoChip(text: String) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = Color.White.copy(alpha = 0.07f),
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+// -------------------------------------------------------------- footer
+
+@Composable
 private fun Footer() {
-    Text(
-        text = "M.S.J Status Converter · 9:16 HD for WhatsApp",
-        fontSize = 11.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-        textAlign = TextAlign.Center,
+    Column(
         modifier = Modifier.fillMaxWidth(),
-    )
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "M.S.J Status Converter",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = "9:16 Super HD for WhatsApp · v1.1.0",
+            fontSize = 10.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+        )
+    }
 }

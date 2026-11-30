@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider paths: lets sharing intents access converted videos in the
+     app cache and the app-specific Movies folder. -->
+<paths>
+    <cache-path name="converted" path="." />
+    <external-files-path name="app_movies" path="." />
+</paths>
