@@ -57,8 +57,11 @@ enum class ResolutionPreset(
  * [WHATSAPP_HD] — bitrate tuned into the band where WhatsApp's transcoder
  * keeps the full HD resolution instead of downscaling: 1080p stays 1080p,
  * 720p stays 720p, with 1s keyframes. This is the "upload in HD" mode.
- * [LOW_SIZE] — same HD resolution at a fraction of the bitrate with wider
- * keyframe spacing: super small file, still sharp on a phone screen.
+ * [LOW_SIZE] — same HD resolution at a fraction of the bitrate: super small
+ * file, still sharp on a phone screen.
+ *
+ * All modes use conservative encoder settings (default VBR bitrate mode,
+ * encoder-chosen B-frames) so no device encoder rejects the configuration.
  */
 enum class QualityMode(
     val label: String,
@@ -87,8 +90,8 @@ enum class CompressionPreset(
     val bitrate1080: Int,
     val bitrate720: Int,
 ) {
-    COMPACT("Compact", 1_800_000, 900_000),
-    ULTRA("Ultra Small", 1_000_000, 500_000);
+    COMPACT("Compact", 2_000_000, 1_000_000),
+    ULTRA("Ultra Small", 1_400_000, 700_000);
 
     fun bitrateFor(preset: ResolutionPreset): Int =
         if (preset.width >= 1080) bitrate1080 else bitrate720

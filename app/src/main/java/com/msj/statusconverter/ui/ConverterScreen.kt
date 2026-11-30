@@ -1370,7 +1370,7 @@ private fun Footer() {
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            text = "9:16 Super HD for WhatsApp · v1.6.0",
+            text = "9:16 Super HD for WhatsApp · v1.6.1",
             fontSize = 10.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         )

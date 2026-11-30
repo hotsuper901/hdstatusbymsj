@@ -1,7 +1,6 @@
 package com.msj.statusconverter.converter
 
 import android.content.Context
-import android.media.MediaCodecInfo
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +22,12 @@ import java.io.File
 /**
  * Wraps the media3 [Transformer] for 9:16 WhatsApp status conversion and
  * post-conversion compression. All callbacks arrive on the main thread.
+ *
+ * Encoder settings are deliberately conservative: bitrate target, 1s
+ * keyframes, default (VBR) bitrate mode, default B-frame behavior. Forcing
+ * CBR or max-B-frames is a well-known trigger for MediaCodec configuration
+ * exceptions on picky device encoders. If an export still fails, it is
+ * retried once with fully stripped settings (bitrate only).
  */
 class ConversionEngine(private val context: Context) {
 
@@ -48,40 +53,19 @@ class ConversionEngine(private val context: Context) {
         onSuccess: (File) -> Unit,
         onError: (String) -> Unit,
     ) {
-        val settingsBuilder = VideoEncoderSettings.Builder()
+        val settings = VideoEncoderSettings.Builder()
             .setBitrate(preset.bitrateFor(qualityMode))
-        when (qualityMode) {
-            // Upload-tuned: 1s keyframes, constant bitrate and no B-frames.
-            // B-frame-heavy streams are the classic trigger for WhatsApp's
-            // transcoder to re-encode aggressively and wash the video out;
-            // a clean CBR stream survives with its sharpness intact.
-            QualityMode.WHATSAPP_HD -> {
-                settingsBuilder.setiFrameIntervalSeconds(1f)
-                settingsBuilder.setBitrateMode(
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
-                )
-                settingsBuilder.setMaxBFrames(0)
-            }
-            // CBR + wider keyframe spacing + no B-frames: the file size is
-            // deterministic and stays small, while the HD frame keeps looking
-            // sharp through WhatsApp's re-encode.
-            QualityMode.LOW_SIZE -> {
-                settingsBuilder.setiFrameIntervalSeconds(2f)
-                settingsBuilder.setBitrateMode(
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
-                )
-                settingsBuilder.setMaxBFrames(0)
-            }
-            QualityMode.BEST -> Unit
-        }
+            .setiFrameIntervalSeconds(1f)
+            .build()
 
         runExport(
             inputUri = inputUri,
             width = preset.width,
             height = preset.height,
-            videoSettings = settingsBuilder.build(),
+            videoSettings = settings,
             audioBitrate = qualityMode.audioBitrate,
             fitMode = fitMode,
+            allowFallbackRetry = true,
             onProgress = onProgress,
             onSuccess = onSuccess,
             onError = onError,
@@ -101,12 +85,9 @@ class ConversionEngine(private val context: Context) {
         onSuccess: (File) -> Unit,
         onError: (String) -> Unit,
     ) {
-        val videoBitrate = if (preset.width >= 1080) compression.bitrate1080 else compression.bitrate720
         val settings = VideoEncoderSettings.Builder()
-            .setBitrate(videoBitrate)
-            .setiFrameIntervalSeconds(2f)
-            .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
-            .setMaxBFrames(0)
+            .setBitrate(compression.bitrateFor(preset))
+            .setiFrameIntervalSeconds(1f)
             .build()
 
         runExport(
@@ -114,8 +95,9 @@ class ConversionEngine(private val context: Context) {
             width = preset.width,
             height = preset.height,
             videoSettings = settings,
-            audioBitrate = 64_000,
+            audioBitrate = 96_000,
             fitMode = FitMode.CROP,
+            allowFallbackRetry = true,
             onProgress = onProgress,
             onSuccess = onSuccess,
             onError = onError,
@@ -129,6 +111,7 @@ class ConversionEngine(private val context: Context) {
         videoSettings: VideoEncoderSettings,
         audioBitrate: Int,
         fitMode: FitMode,
+        allowFallbackRetry: Boolean,
         onProgress: (Int) -> Unit,
         onSuccess: (File) -> Unit,
         onError: (String) -> Unit,
@@ -153,6 +136,7 @@ class ConversionEngine(private val context: Context) {
             .build()
 
         val encoderFactory = DefaultEncoderFactory.Builder(context)
+            .setEnableFallback(true)
             .setRequestedVideoEncoderSettings(videoSettings)
             .setRequestedAudioEncoderSettings(
                 AudioEncoderSettings.Builder()
@@ -179,7 +163,33 @@ class ConversionEngine(private val context: Context) {
                 ) {
                     stopProgressPolling()
                     running = false
-                    onError(exportException.message ?: "Export failed")
+                    val message = exportException.message ?: "Export failed"
+                    val isCodecIssue = message.contains(
+                        "codec", ignoreCase = true,
+                    ) || message.contains("encoder", ignoreCase = true)
+                    if (allowFallbackRetry && isCodecIssue) {
+                        // Retry once with the most conservative encoder settings
+                        // any device accepts: plain VBR, default keyframes,
+                        // default B-frames, same bitrate.
+                        val strippedSettings = VideoEncoderSettings.Builder()
+                            .setBitrate(videoSettings.bitrate)
+                            .build()
+                        onProgress(0)
+                        runExport(
+                            inputUri = inputUri,
+                            width = width,
+                            height = height,
+                            videoSettings = strippedSettings,
+                            audioBitrate = audioBitrate,
+                            fitMode = fitMode,
+                            allowFallbackRetry = false,
+                            onProgress = onProgress,
+                            onSuccess = onSuccess,
+                            onError = onError,
+                        )
+                    } else {
+                        onError(message)
+                    }
                 }
             })
             .build()
