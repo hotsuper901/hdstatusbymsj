@@ -57,14 +57,14 @@ jobs:
 
       - name: Rename APK
         run: |
-          cp app/build/outputs/apk/release/app-release.apk MSJ-Status-Converter-v1.1.0.apk
+          cp app/build/outputs/apk/release/app-release.apk MSJ-Status-Converter-v1.2.0.apk
 
       - name: Publish GitHub Release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: "M.S.J Status Converter v1.1.0"
+          tag_name: v1.2.0
+          name: "M.S.J Status Converter v1.2.0"
           body: |
             **M.S.J Status Converter** — 9:16 WhatsApp status converter.
 
@@ -75,5 +75,5 @@ jobs:
             - Android 8.0+ (API 26)
 
             Auto-published by GitHub Actions from commit `${{ github.sha }}`.
-          files: MSJ-Status-Converter-v1.1.0.apk
+          files: MSJ-Status-Converter-v1.2.0.apk
           overwrite: true

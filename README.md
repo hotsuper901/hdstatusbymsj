@@ -11,7 +11,8 @@ Built by **M.S.J**.
 
 | Feature | Details |
 |---|---|
-| **Resolutions** | 1080 × 1920 (**Super HD**, ~16 Mbps) · 720 × 1280 (**HD**, ~8 Mbps) |
+| **Resolutions** | 1080 × 1920 (**Super HD**) · 720 × 1280 (**HD**), both 9:16 |
+| **Quality modes** | **Best Quality** (max bitrate) · **Low Size** (same HD resolution, tiny file — PureStatus-style, with live estimated-size preview) |
 | **Layout modes** | **Crop Fill** (zoom to 9:16) · **Fit + Bars** (full video, black bars) · **Fit + Blur** (full video, blurred background) |
 | **Encoding** | H.264 video + AAC audio, 30 fps, hardware-accelerated via AndroidX Media3 Transformer |
 | **Blur background** | Custom GLES 2.0 shader (`BaseGlShaderProgram`) — box-blurred, darkened fill behind the fitted video |

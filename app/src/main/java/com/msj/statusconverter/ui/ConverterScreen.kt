@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.msj.statusconverter.converter.ConversionEngine
 import com.msj.statusconverter.converter.FitMode
+import com.msj.statusconverter.converter.QualityMode
 import com.msj.statusconverter.converter.ResolutionPreset
 import com.msj.statusconverter.ui.theme.MintAccent
 import com.msj.statusconverter.ui.theme.TealDark
@@ -124,6 +125,7 @@ fun ConverterScreen() {
     var pickedUri by remember { mutableStateOf<Uri?>(null) }
     var videoMeta by remember { mutableStateOf<VideoMeta?>(null) }
     var selectedPreset by remember { mutableStateOf(ResolutionPreset.FHD_1080) }
+    var selectedQuality by remember { mutableStateOf(QualityMode.BEST) }
     var selectedFit by remember { mutableStateOf(FitMode.BLUR) }
     var conversionState by remember { mutableStateOf<ConversionState>(ConversionState.Idle) }
     var lastOutputFile by remember { mutableStateOf<File?>(null) }
@@ -151,6 +153,7 @@ fun ConverterScreen() {
         engine.convert(
             inputUri = uri,
             preset = selectedPreset,
+            qualityMode = selectedQuality,
             fitMode = selectedFit,
             onProgress = { progress -> conversionState = ConversionState.Running(progress) },
             onSuccess = { file ->
@@ -246,6 +249,14 @@ fun ConverterScreen() {
                 }
             }
 
+            Spacer(Modifier.height(12.dp))
+            QualitySelector(
+                selected = selectedQuality,
+                preset = selectedPreset,
+                durationMs = videoMeta?.durationMs ?: 0L,
+                onSelect = { selectedQuality = it },
+            )
+
             HairlineDivider()
 
             SectionHeader(step = "3", title = "LAYOUT")
@@ -269,6 +280,7 @@ fun ConverterScreen() {
                 is ConversionState.Running -> RunningPanel(
                     progress = state.progress,
                     preset = selectedPreset,
+                    quality = selectedQuality,
                     fitMode = selectedFit,
                     onCancel = {
                         engine.cancel()
@@ -301,7 +313,7 @@ fun ConverterScreen() {
 
                 ConversionState.Idle -> {
                     ConvertButton(
-                        label = "Convert to ${selectedPreset.badge}",
+                        label = "Convert ${selectedPreset.shortLabel} · ${selectedQuality.label}",
                         enabled = pickedUri != null,
                         onClick = ::onConvertClicked,
                     )
@@ -707,6 +719,89 @@ private fun PresetCard(
     }
 }
 
+// ------------------------------------------------------------- quality
+
+@Composable
+private fun QualitySelector(
+    selected: QualityMode,
+    preset: ResolutionPreset,
+    durationMs: Long,
+    onSelect: (QualityMode) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .padding(4.dp),
+    ) {
+        QualityMode.entries.forEach { quality ->
+            val isSelected = quality == selected
+            val background by animateColorAsState(
+                targetValue = if (isSelected) WhatsAppGreen.copy(alpha = 0.16f) else Color.Transparent,
+                label = "qualityBg",
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(background)
+                    .clickable { onSelect(quality) }
+                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = quality.label,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = if (isSelected) WhatsAppGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = quality.caption,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    EstimateLine(durationMs = durationMs, preset = preset, quality = selected)
+}
+
+@Composable
+private fun EstimateLine(
+    durationMs: Long,
+    preset: ResolutionPreset,
+    quality: QualityMode,
+) {
+    if (durationMs <= 0L) {
+        Text(
+            text = "Pick a video to see the estimated output size",
+            fontSize = 11.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    val bitrate = preset.bitrateFor(quality)
+    val estMb = bitrate * (durationMs / 1000f) / 8f / 1_000_000f
+    val statusReady = estMb <= 16f
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Estimated size ≈ ${String.format(Locale.US, "%.1f", estMb)} MB",
+            fontSize = 11.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (statusReady) "· status-ready ✓" else "· heavy — WhatsApp may re-compress",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (statusReady) WhatsAppGreen else Color(0xFFFFB74D),
+        )
+    }
+}
+
 @Composable
 private fun FitModeCard(
     fitMode: FitMode,
@@ -894,6 +989,7 @@ private fun ConvertButton(
 private fun RunningPanel(
     progress: Int,
     preset: ResolutionPreset,
+    quality: QualityMode,
     fitMode: FitMode,
     onCancel: () -> Unit,
 ) {
@@ -941,7 +1037,8 @@ private fun RunningPanel(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Output: ${preset.width} × ${preset.height} · ${preset.badge} · ${fitMode.label}",
+                    text = "Output: ${preset.width} × ${preset.height} · ${preset.badge} · " +
+                        "${quality.label} · ${fitMode.label}",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1177,7 +1274,7 @@ private fun Footer() {
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            text = "9:16 Super HD for WhatsApp · v1.1.0",
+            text = "9:16 Super HD for WhatsApp · v1.2.0",
             fontSize = 10.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         )

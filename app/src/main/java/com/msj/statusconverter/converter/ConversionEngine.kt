@@ -38,12 +38,14 @@ class ConversionEngine(private val context: Context) {
     fun isRunning(): Boolean = running
 
     /**
-     * Converts [inputUri] to a 9:16 H.264/AAC MP4 at [preset] resolution,
-     * applying [fitMode]. The result is written to a file in the app cache.
+     * Converts [inputUri] to a 9:16 H.264/AAC MP4 at [preset] resolution and
+     * [qualityMode], applying [fitMode]. The result is written to a file in
+     * the app cache.
      */
     fun convert(
         inputUri: Uri,
         preset: ResolutionPreset,
+        qualityMode: QualityMode,
         fitMode: FitMode,
         onProgress: (Int) -> Unit,
         onSuccess: (File) -> Unit,
@@ -76,15 +78,19 @@ class ConversionEngine(private val context: Context) {
             .setEffects(Effects(/* audioProcessors= */ listOf(), videoEffects))
             .build()
 
+        val videoSettingsBuilder = VideoEncoderSettings.Builder()
+            .setBitrate(preset.bitrateFor(qualityMode))
+        if (qualityMode == QualityMode.LOW_SIZE) {
+            // Wider keyframe spacing cuts the file size down hard while the
+            // perceived quality on a phone screen stays effectively identical.
+            videoSettingsBuilder.setiFrameIntervalSeconds(2f)
+        }
+
         val encoderFactory = DefaultEncoderFactory.Builder(context)
-            .setRequestedVideoEncoderSettings(
-                VideoEncoderSettings.Builder()
-                    .setBitrate(preset.videoBitrate)
-                    .build(),
-            )
+            .setRequestedVideoEncoderSettings(videoSettingsBuilder.build())
             .setRequestedAudioEncoderSettings(
                 AudioEncoderSettings.Builder()
-                    .setBitrate(192_000)
+                    .setBitrate(qualityMode.audioBitrate)
                     .build(),
             )
             .build()
